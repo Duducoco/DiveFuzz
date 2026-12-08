@@ -1,0 +1,30 @@
+diff --git a/spike_engine/spike_engine.cpp b/spike_engine/spike_engine.cpp
+--- a/spike_engine/spike_engine.cpp
++++ b/spike_engine/spike_engine.cpp
+@@ -219,7 +219,7 @@ bool SpikeEngine::initialize() {
+                           << ") to main (0x" << instruction_region_start_ << ")" << std::dec << std::endl;
+             }
+ 
+-            while (proc_->get_state()->pc != instruction_region_start_ && steps < max_steps) {
++            while (zext(proc_->get_state()->pc, proc_->get_xlen()) != instruction_region_start_ && steps < max_steps) {
+                 uint64_t current_pc = proc_->get_state()->pc;
+ 
+                 if (!step_processor()) {
+@@ -398,7 +398,7 @@ size_t SpikeEngine::execute_sequence(
+     }
+ 
+     // Verify PC matches next instruction address
+-    uint64_t current_pc = proc_->get_state()->pc;
++    uint64_t current_pc = zext(proc_->get_state()->pc, proc_->get_xlen());
+     if (current_pc != next_instruction_addr_) {
+         std::ostringstream oss;
+         oss << "PC mismatch: expected 0x" << std::hex << next_instruction_addr_
+@@ -422,7 +422,7 @@ size_t SpikeEngine::execute_sequence(
+     // - Forward jumps: PC jumps directly to target
+     // - Backward loops: PC loops until branch falls through to target_pc
+     size_t steps = 0;
+-    while (proc_->get_state()->pc != target_pc && steps < max_steps) {
++    while (zext(proc_->get_state()->pc, proc_->get_xlen()) != target_pc && steps < max_steps) {
+         try {
+             proc_->step(1);
+         } catch (wait_for_interrupt_t&) {

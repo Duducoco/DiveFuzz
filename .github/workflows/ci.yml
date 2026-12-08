@@ -28,6 +28,9 @@ jobs:
       - name: Install Python packages
         run: pip install -r requirements-dev.txt
 
+      - name: Lint undefined names and duplicate keys
+        run: ruff check --select F821,F822,F823,F601 --exclude fuzzer/scripts --exclude fuzzer/generator/reg_analyzer/riscv-opcodes fuzzer tests
+
       # Spike is not built here, so the diversified-generation test (-e) is skipped.
       - name: Run tests
         run: pytest -v -rs

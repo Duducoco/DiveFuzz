@@ -200,6 +200,59 @@ DiveFuzz implements a three-tier logging system
    Stored at: `outputs/{configuration_file}-{seed_profile_name}_{seed_basename}.log`, like `outputs/your_test-divefuzz_ins_10_seed_0_.elf.log`
 
 
+## PreCov-Lab Spike differential tests
+
+Follow the Spike adapter and instruction dictionary build steps above. After initializing the Spike adapter and before building `spike_engine`, apply the RV32 PC normalization patch on a clean checkout:
+
+```sh
+git -C ref/riscv-isa-sim-adapter apply "$PWD/precov-spike-rv32.patch"
+```
+
+From the DiveFuzz root, pass the top-level result directory of a completed MorFuzz `precov-cosim.sh` run. The differential runner reads the assembly wrappers and copies the retirement-enabled VCS builds into DiveFuzz before simulation.
+
+```sh
+python -B fuzzer/run_precov_difftest.py --trace-builds ../MorFuzz/build/<cosim-result> \
+  --seed 3 --seed 4 --seed 5 --seed 6 --seed 7
+```
+
+For each seed and XLEN, DiveFuzz uses the checkpoint-based Spike validator and stateful XOR cache to generate 24 instructions from the I and M extensions. The differential test compares the retired PC, instruction encoding, and integer writeback values. A following integer instruction forwards each multiplication or division result to a writeback path visible in all four retirement monitors. The C910 monitor can omit the original multiply or divide retirement, so the C910 comparison uses the forwarded result.
+
+Each seed also runs Zicsr and Zifencei probes. Rocket, C910, and E603 run A, F, D, and C probes with seeded operands. The probes compare the AMO return and memory results, single- and double-precision result bits, and compressed arithmetic result at labeled integer writebacks.
+
+C910 also runs T-Head `rev`, `ff0`, and `ff1`. E603 exercises NICE addition, pipelined addition, configuration readback, row-buffer copy and clear, and row summation with column accumulation. The differential runner compares these vendor results against values computed in Python from each seed. Spike executes the standard ISA portion of the program. Use `--dut c910` or `--dut e603` with repeated `--seed` arguments to run an individual vendor profile.
+
+Each invocation stages one VCS build per DUT and reuses it across seeds. The C910 reference ELF uses a relocated address range to match Spike's memory map. Generated assembly, VCS coverage, and Spike commit logs are stored under `outputs/precov-difftest-*/seed-*/`.
+
+## PreCov-Lab coverage convergence
+
+Run from the DiveFuzz root with Python 3.11 or newer, the differential-test dependencies, VCS, and an existing PreCov-Lab experiment containing the four DUT point tables and the PreCov, MorFuzz, and Cascade receipts for campaign seed 811.
+
+```sh
+python -B fuzzer/run_precov_convergence.py \
+  --reference ../../dv/out/coverage/convergence/formal-5000-seed811-v2 \
+  --seed 8 --seed 9 --seed 10
+```
+
+The runner builds VCS with the workspace retirement counters and the MorFuzz instruction trace bind. Provide `--trace-builds` to reuse an existing set of builds with both monitors, arranged as `<dut>/build/`. The Rocket build needs `SPIKE_ROOT` pointing to a Spike installation with FESVR headers and libraries. It defaults to the installation containing `spike` on `PATH`. Each run writes to a fresh directory under `outputs/`. Repeat `--dut` to select a subset, or omit it for all four DUTs.
+
+The standard and vendor result checks run for each DiveFuzz stimulus. The shared convergence code validates the local build's point layout, then records VCS time, retired instructions, cycles, active wall time, and the coverage bitmap for each passed attempt. The report compares the selected seeds with the archived prefix of each other method at a common attempt budget. The experiment directory contains `tables/coverage-prefix.csv`, `tables/summary.csv`, and coverage curves under `figures/`.
+
+### Formal 5,000-seed campaign
+
+Use the formal experiment root and the dual-instrumented build directory from the convergence trial. The runner reads the seed range and timeout from the formal profile, runs the four DUTs in parallel, and preserves seed order within each DUT.
+
+```sh
+python -B fuzzer/run_precov_formal.py \
+  --root ../../dv/out/coverage/convergence/formal-5000-seed811-v2 \
+  --trace-builds outputs/<convergence-trial>/builds
+```
+
+Each DUT saves its source files, source hashes, VCS build and execution receipts in `runs/<dut>/divefuzz/seed-811/`. Rerunning the same command resumes from the archived receipts. `--limit` sets the number of new seeds per DUT for a bounded invocation. Once all four DUTs reach the configured budget, the runner writes `comparison-5000/coverage-prefix.csv`, `comparison-5000/summary-5000.csv`, and plots under `comparison-5000/figures/` at the experiment root. If PreCov results are available for all four DUTs, it also writes `comparison-5000/summary-four-methods.csv`.
+
+### Rocket fast exit
+
+Set `PRECOV_ROCKET_FAST_EXIT=1` when creating a fresh Rocket VCS build (via `dv/vcs/rocket/run.sh build`, `fuzzer/run_precov_convergence.py`, or `baselines/MorFuzz/scripts/precov-morfuzz.sh`) to pass `-DPRECOV_DTM_POLL_INTERVAL=256` natively during compilation and shorten the FESVR polling interval from 10,000 to 256 DMI no-ops without changing the `tohost` pass/fail check.
+
 ## Running the tests
 
 ```shell

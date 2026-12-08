@@ -245,6 +245,9 @@ def generate_instructions(
     debug_config: dict = None,
     bug_filter_enable: bool = True,
     jump_enable: bool = True,
+    *,
+    template=None,
+    instruction_pool=None,
 ):
     """
     Generate random RISC-V instructions for a single seed.
@@ -264,7 +267,9 @@ def generate_instructions(
 
     # Create fresh template instance for this seed with random type and values
     # This ensures each seed gets independent random content (MSTATUS, register init, etc.)
-    template = create_template_instance(arch, template_type)
+    if template is None:
+        template = create_template_instance(arch, template_type)
+    extensions = tuple(instruction_pool) if instruction_pool is not None else allowed_ext.allowed_ext
 
     try:
         # Initialize Spike session for eliminate mode (checkpoint-based validation)
@@ -275,7 +280,8 @@ def generate_instructions(
             try:
                 # Generate NOP ELF template
                 # Note: generate_nop_elf internally adds NOP_REDUNDANCY extra NOPs
-                elf_path = f"/dev/shm/template_{seed_times}_{instr_number}.elf"
+                Path(out_dir).mkdir(parents=True, exist_ok=True)
+                elf_path = str(Path(out_dir) / f"template_{seed_times}_{instr_number}.elf")
                 elf_path = generate_nop_elf(template, instr_number, elf_path)
 
                 # Create SpikeSession with total instruction capacity (including redundancy)
@@ -362,7 +368,7 @@ def generate_instructions(
 
         # Probability of each allowed extension (special probabilities, the
         # rest shared equally), aligned with allowed_ext.allowed_ext
-        probabilities = allowed_ext.extension_weights()
+        probabilities = (None if instruction_pool is not None else allowed_ext.extension_weights())
         # RU: RD、RS、FRD、FRS
         rd_history = RegisterHistory()
         rs_history = RegisterHistory()
@@ -392,7 +398,7 @@ def generate_instructions(
         c_extension = ["RV64_C", "RV_C"]
 
         #### V ext enable:
-        if "RV_V" in allowed_ext.allowed_ext:
+        if "RV_V" in extensions:
             # print(111)
             v_ext_enable = True
         else:
@@ -427,7 +433,7 @@ def generate_instructions(
             is_c_extension = False
 
             # Unified extension selection based on configuration and probabilities
-            extension = np.random.choice(allowed_ext.allowed_ext, p=probabilities)
+            extension = np.random.choice(extensions, p=probabilities)
 
             if extension == "RV64_C" or extension == "RV_C":
                 c_instr_consecutive_number += 1
@@ -453,7 +459,7 @@ def generate_instructions(
             else:
                 try:
                     instrs_complete = INSTRUCTION_FORMATS[extension]
-                    instrs = list(instrs_complete.keys())
+                    instrs = list(instrs_complete if instruction_pool is None else instruction_pool[extension])
 
                     instrs_filter = [
                         instr for instr in instrs if not instr.startswith("c.")

@@ -19,7 +19,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import glob
 from config.logger_config import create_test_logger
 from config.dut_config import Config, DUTTarget, DirSeedConfig, GeneratedSeedConfig, SeedConfigBase
-from executor.divefuzz_adapter import setup_divefuzz, run_divefuzz
 from utils.results_reporter import TestResult, ResultType, format_duration, generate_result_report, generate_summary_report
 
 logging.basicConfig(
@@ -64,7 +63,8 @@ def run_single_seed(seed_path: str, seed_name: str, dut_config: DUTTarget, seed_
             # Parse result
             if result.returncode == 0:
                 result_type = ResultType.SUCCESS
-                summary = "No differences to reference and no errors"
+                summary = ("DUT command completed successfully" if dut_config.diff_ref == "None"
+                           else "No differences to reference and no errors")
             else:
                 result_type = ResultType.FAILURE
                 summary = f"Exited with code {result.returncode}"
@@ -137,6 +137,8 @@ def run_single_test(dut_config: DUTTarget, seed_config: SeedConfigBase, config_f
             elif isinstance(seed_config, GeneratedSeedConfig):
                 test_logger.info(f"Seed mode: {seed_config.input_type}")
                 if seed_config.input_type == "divefuzz":
+                    from executor.divefuzz_adapter import setup_divefuzz, run_divefuzz
+
                     setup_divefuzz(seed_config, global_logger=test_logger)
                     seed_files = run_divefuzz(seed_config, test_logger)
                     test_logger.info(f"Generated {len(seed_files)} seed files via divefuzz")

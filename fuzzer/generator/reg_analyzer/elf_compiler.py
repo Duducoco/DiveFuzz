@@ -46,8 +46,7 @@ def generate_elf(source_path: str, spike_args: str, arch_bits: int = 64):
 
     # Linking in reg_analyzer/liner directory
     link_dir = Path(__file__).parent / 'linker/link.ld'
-    if arch_bits == 32:
-        link_dir = Path(__file__).parent / 'linker/link_32.ld'
+    emulation = 'elf32lriscv' if arch_bits == 32 else 'elf64lriscv'
             
     try:
         compile_cmd = [compiler_as, spike_args, source_path, '-o', object_file]
@@ -56,7 +55,7 @@ def generate_elf(source_path: str, spike_args: str, arch_bits: int = 64):
             print(f"Compilation failed.")
             return None
 
-        link_cmd = [compiler_ld, '-T', str(link_dir), object_file, '-o', elf_file]
+        link_cmd = [compiler_ld, '-m', emulation, '-T', str(link_dir), object_file, '-o', elf_file]
         result = subprocess.run(link_cmd)
         if result.returncode != 0:
             print(f"Linking failed.")
